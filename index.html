@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Мопс на Сапсане v2.0</title>
+<title>Мопс на Сапсане v2.5</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
@@ -85,6 +85,8 @@ resize();
 
 const SKINS = [
   { id: 'jacket', name: 'Куртка+Снуд', jacket: '#09090b', pants: '#111827', snood: '#18181b', fur: '#d6a86c', mask: false, hat: 'none', glasses: false },
+  { id: 'driver', name: 'Машинист РЖД', jacket: '#1e3a8a', pants: '#0f172a', snood: null, fur: '#d6a86c', mask: false, hat: 'cap', glasses: false, tie: '#dc2626' },
+  { id: 'adidas', name: 'Спорт-трико', jacket: '#18181b', pants: '#18181b', snood: null, fur: '#e2b87d', mask: false, hat: 'beanie', glasses: true, stripes: true },
   { id: 'hacker', name: 'Мистер Робот', jacket: '#111827', pants: '#09090b', snood: null, fur: '#f8fafc', mask: true, hat: 'hood', glasses: false },
   { id: 'ushanka', name: 'Ушанка', jacket: '#7f1d1d', pants: '#1e293b', snood: '#450a0a', fur: '#d6a86c', mask: false, hat: 'ushanka', glasses: false },
   { id: 'cyber', name: 'Киберпанк', jacket: '#312e81', pants: '#0f172a', snood: '#1e1b4b', fur: '#e2b87d', mask: false, hat: 'hood', glasses: true }
@@ -104,28 +106,37 @@ let stationPause = 0;
 let holding = false;
 let grip = 100;
 let onRoof = false;
-let roofProgress = 0; // 0 = door, 1 = roof
-let roofXOffset = 0; // walking along roof
+let roofProgress = 0;
 let jumpY = 0;
 let jumpVy = 0;
 let ducking = false;
 
-let failReason = '';
 let gameOver = false;
 let shockTimer = 0;
 let pugX = 0, pugY = 0, pugVx = 0, pugVy = 0, pugAngle = 0;
 let returning = false;
 let scroll = 0;
 
-// Background passing trains (freight & passenger)
+// City skyline buildings (panelki + skyscrapers + TV tower)
+const cityBuildings = Array.from({length: 22}, (_, i) => ({
+  x: i * 95,
+  w: 55 + (i % 4) * 22,
+  h: 75 + ((i * 37) % 115),
+  type: i % 5,
+  seed: i * 19
+}));
+
+// Bridges (river + steel arch bridge & overpasses)
+let bridgeX = 850;
+let overpassX = 1600;
+
 let bgTrains = [
   { x: 900, type: 'freight', speedMult: 1.65, timer: 2 },
   { x: -700, type: 'express', speedMult: -1.35, timer: 6 }
 ];
 
-const hills = Array.from({length: 6}, (_, i) => ({ x: i * 320, r: 160 + (i%3)*45, h: 42 + (i%3)*15 }));
-const farTrees = Array.from({length: 26}, (_, i) => ({ x: i * 80, h: 34 + (i%4)*10, type: i%2 }));
-const nearTrees = Array.from({length: 16}, (_, i) => ({ x: i * 150, h: 58 + (i%3)*15, type: i%2 }));
+const farTrees = Array.from({length: 20}, (_, i) => ({ x: i * 110, h: 32 + (i%4)*9, type: i%2 }));
+const nearTrees = Array.from({length: 12}, (_, i) => ({ x: i * 210, h: 52 + (i%3)*14, type: i%2 }));
 const poles = Array.from({length: 7}, (_, i) => ({ x: i * 280 }));
 const clouds = Array.from({length: 7}, (_, i) => ({ x: i * 200, y: 34 + (i%3)*20, s: 0.8 + (i%3)*0.2 }));
 const raindrops = Array.from({length: 110}, () => ({ x: Math.random()*1000, y: Math.random()*800, l: 14 + Math.random()*14 }));
@@ -202,7 +213,7 @@ jumpBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (gameOver) return;
   if (onRoof) {
-    if (jumpY === 0) jumpVy = -260; // jump up toward overhead wire!
+    if (jumpY === 0) jumpVy = -260;
   } else {
     ducking = true;
   }
@@ -227,7 +238,6 @@ restartBtn.addEventListener('click', () => {
 function triggerFail(reason, titleText) {
   if (gameOver) return;
   gameOver = true;
-  failReason = reason;
   failTitle.textContent = titleText;
   finalStats.textContent = `Пройдено: ${distance.toFixed(2)} км | Рекорд: ${record.toFixed(2)} км`;
   if (reason === 'shock') {
@@ -280,7 +290,14 @@ function update(dt) {
   const pxSpeed = speed * 4.2;
   scroll += pxSpeed * dt;
 
-  // Update background passing trains
+  // Move river bridge & road overpass
+  bridgeX -= pxSpeed * 0.95 * dt;
+  if (bridgeX < -650) bridgeX = W + 700 + Math.random() * 500;
+
+  overpassX -= pxSpeed * 1.15 * dt;
+  if (overpassX < -450) overpassX = W + 900 + Math.random() * 600;
+
+  // Move background trains
   bgTrains.forEach(bt => {
     if (bt.timer > 0) {
       bt.timer -= dt;
@@ -304,18 +321,15 @@ function update(dt) {
       localStorage.setItem('sapsan_record', record.toFixed(2));
     }
 
-    // Smooth climb transition between door and roof
     const targetRoof = onRoof ? 1 : 0;
     roofProgress += (targetRoof - roofProgress) * 7 * dt;
 
-    // Jump physics on roof
     if (jumpY < 0 || jumpVy < 0) {
       jumpY += jumpVy * dt;
       jumpVy += 680 * dt;
       if (jumpY >= 0) { jumpY = 0; jumpVy = 0; }
     }
 
-    // Grip drain (stronger on roof!)
     const baseDrain = Math.max(0, (speed - 75) * 0.14);
     const roofMult = onRoof ? 1.45 : 1.0;
     const weatherMult = weatherMode === 1 ? 1.15 : 1.0;
@@ -356,7 +370,7 @@ function update(dt) {
 
 function draw() {
   const groundY = H * 0.75;
-  const wireY = groundY - 156; // Overhead high-voltage catenary wire!
+  const wireY = groundY - 156;
 
   // Sky
   const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
@@ -396,21 +410,52 @@ function draw() {
     ctx.fill();
   });
 
-  // Soft green hills
-  ctx.fillStyle = timeMode === 0 ? '#4ade80' : (timeMode === 1 ? '#4c1d95' : '#064e3b');
-  hills.forEach(h => {
-    const hx = ((h.x - scroll * 0.16) % (W + 500) + (W + 500)) % (W + 500) - 250;
-    ctx.beginPath(); ctx.ellipse(hx, groundY + 8, h.r, h.h, 0, Math.PI, 0); ctx.fill();
+  // CITY SKYLINE (Skyscrapers, Panel Buildings, TV Tower, Glowing Windows!)
+  const totalCityW = cityBuildings.length * 95;
+  cityBuildings.forEach(b => {
+    const bx = ((b.x - scroll * 0.18) % totalCityW + totalCityW) % totalCityW - 150;
+    const by = groundY - 10 - b.h;
+
+    // Building silhouette
+    ctx.fillStyle = timeMode === 0 ? '#64748b' : (timeMode === 1 ? '#3b0764' : '#0f172a');
+    ctx.fillRect(bx, by, b.w, b.h);
+
+    // Side shadow for 3D look
+    ctx.fillStyle = timeMode === 0 ? '#475569' : (timeMode === 1 ? '#2e1065' : '#020617');
+    ctx.fillRect(bx + b.w - 12, by, 12, b.h);
+
+    // Spire or crane on tall skyscrapers
+    if (b.type === 0) {
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx + b.w / 2, by); ctx.lineTo(bx + b.w / 2, by - 28); ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(bx + b.w / 2, by - 28, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Lit Windows
+    const cols = Math.floor((b.w - 16) / 10);
+    const rows = Math.floor((b.h - 14) / 12);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const isLit = ((b.seed + r * 7 + c * 13) % 5) !== 0;
+        if (timeMode === 0) {
+          ctx.fillStyle = isLit ? '#bae6fd' : '#334155';
+        } else {
+          ctx.fillStyle = isLit ? '#fef08a' : '#1e293b';
+        }
+        ctx.fillRect(bx + 6 + c * 10, by + 8 + r * 12, 6, 7);
+      }
+    }
   });
 
-  // Far forest
+  // Scattered City Parks / Trees
   farTrees.forEach(t => {
     const tx = ((t.x - scroll * 0.32) % (W + 300) + (W + 300)) % (W + 300) - 150;
     ctx.fillStyle = timeMode === 0 ? '#15803d' : (timeMode === 1 ? '#1e1b4b' : '#064e3b');
     ctx.beginPath(); ctx.moveTo(tx, groundY - 12); ctx.lineTo(tx + 13, groundY - 12 - t.h); ctx.lineTo(tx + 26, groundY - 12); ctx.fill();
   });
 
-  // Background Railway Embankment & Passing Trains!
+  // Background Railway & Passing Trains
   const bgTrackY = groundY - 10;
   ctx.fillStyle = '#475569';
   ctx.fillRect(0, bgTrackY, W, 10);
@@ -426,7 +471,6 @@ function draw() {
           ctx.fillRect(cx + 80, bgTrackY - 3, 14, 4);
         }
       } else {
-        // Passing express passenger train
         ctx.fillStyle = '#e2e8f0';
         ctx.beginPath(); ctx.roundRect(bt.x, bgTrackY - 32, 420, 30, 8); ctx.fill();
         ctx.fillStyle = '#dc2626';
@@ -458,17 +502,53 @@ function draw() {
   ctx.fillRect(0, groundY, W, 14);
   ctx.fillStyle = '#334155';
   ctx.fillRect(0, groundY + 14, W, H - groundY - 14);
+
+  // RIVER & STEEL ARCH RAILWAY BRIDGE!
+  const bridgeW = 460;
+  if (bridgeX < W + 100 && bridgeX + bridgeW > -100) {
+    // Blue River water under the bridge
+    ctx.fillStyle = timeMode === 2 ? '#0c4a6e' : '#0284c7';
+    ctx.fillRect(bridgeX + 20, groundY, bridgeW - 40, H - groundY);
+    // Water ripples
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
+    for (let r = 0; r < 5; r++) {
+      ctx.beginPath();
+      ctx.moveTo(bridgeX + 45 + r * 75, groundY + 28 + (r%2)*14);
+      ctx.lineTo(bridgeX + 95 + r * 75, groundY + 28 + (r%2)*14);
+      ctx.stroke();
+    }
+    // Concrete Bridge Piers
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(bridgeX, groundY, 26, H - groundY);
+    ctx.fillRect(bridgeX + bridgeW - 26, groundY, 26, H - groundY);
+    // Steel Truss Arch over the train!
+    ctx.strokeStyle = timeMode === 2 ? '#475569' : '#94a3b8';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(bridgeX, groundY + 12);
+    ctx.quadraticCurveTo(bridgeX + bridgeW / 2, groundY - 210, bridgeX + bridgeW, groundY + 12);
+    ctx.stroke();
+    // Vertical steel hangers
+    ctx.lineWidth = 2;
+    for (let s = 1; s < 8; s++) {
+      const sx = bridgeX + (bridgeW / 8) * s;
+      const t = s / 8;
+      const archY = (1-t)*(1-t)*(groundY+12) + 2*(1-t)*t*(groundY-210) + t*t*(groundY+12);
+      ctx.beginPath(); ctx.moveTo(sx, archY); ctx.lineTo(sx, groundY + 12); ctx.stroke();
+    }
+  }
+
+  // Sleepers & Rail
   const sleeperOffset = scroll % 28;
   ctx.fillStyle = '#1e293b';
   for (let x = -sleeperOffset; x < W; x += 28) ctx.fillRect(x, groundY + 16, 16, 7);
   ctx.fillStyle = '#94a3b8';
   ctx.fillRect(0, groundY + 13, W, 4);
 
-  // Overhead High-Voltage Catenary Wire (dangerous on roof!)
+  // Overhead High-Voltage Catenary Wire
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(0, wireY); ctx.lineTo(W, wireY); ctx.stroke();
-  // Support wave wire above it
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -505,7 +585,7 @@ function draw() {
   ctx.lineTo(trainX + trainW - 50, trainY + trainH - 12);
   ctx.fill();
 
-  // Pantograph on roof (sparking!)
+  // Pantograph
   const pantoX = trainX + 75;
   ctx.strokeStyle = '#475569'; ctx.lineWidth = 3;
   ctx.beginPath();
@@ -553,7 +633,7 @@ function draw() {
   ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(barX, trainY + 28); ctx.lineTo(barX, trainY + 64); ctx.stroke();
 
-  // Calculate Pug Position (interpolating between Door and Roof!)
+  // Pug Position
   const windForce = Math.max(0, (speed - 50) / 200);
   const swing = gameOver ? 0 : Math.sin(nowSec() * 16) * (1.5 + windForce * 5) + windForce * 10;
 
@@ -566,19 +646,17 @@ function draw() {
   const curPugX = doorPugX + (roofPugX - doorPugX) * roofProgress + pugX;
   const curPugY = doorPugY + (roofPugY - doorPugY) * roofProgress + pugY;
 
-  // Check if Pug's head touches the overhead catenary wire!
   const headTopY = curPugY - 26;
   if (!gameOver && roofProgress > 0.7 && headTopY <= wireY + 4) {
     triggerFail('shock', '⚡ УДАРИЛО ТОКОМ ОТ ПРОВОДОВ!');
   }
 
-  // Draw Detailed Pug!
+  // Draw Pug with 6 Costumes!
   const skin = SKINS[skinIdx];
   ctx.save();
   ctx.translate(curPugX, curPugY);
   ctx.rotate(pugAngle - swing * 0.02);
 
-  // Electric Shock Flash Effect!
   if (shockTimer > 0) {
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 3;
@@ -591,19 +669,21 @@ function draw() {
     }
   }
 
-  // Black Pants & Boots (legs trailing in the wind!)
+  // Pants & Boots
   const legWave = Math.sin(nowSec() * 20) * (3 + windForce * 6);
   ctx.fillStyle = skin.pants;
-  // Back leg
   ctx.beginPath(); ctx.roundRect(-24 - windForce * 6, 18 + legWave * 0.5, 18, 8, 4); ctx.fill();
-  // Front leg
   ctx.beginPath(); ctx.roundRect(-20 - windForce * 5, 22 - legWave * 0.5, 19, 8, 4); ctx.fill();
-  // Sneakers/Boots
-  ctx.fillStyle = '#000000';
+  // Adidas 3 stripes on pants!
+  if (skin.stripes) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-20 - windForce * 5, 23 - legWave * 0.5, 15, 2);
+  }
+  ctx.fillStyle = skin.stripes ? '#f8fafc' : '#000000';
   ctx.beginPath(); ctx.roundRect(-28 - windForce * 6, 18 + legWave * 0.5, 7, 8, 3); ctx.fill();
   ctx.beginPath(); ctx.roundRect(-24 - windForce * 5, 22 - legWave * 0.5, 7, 8, 3); ctx.fill();
 
-  // Arms holding bar (when on door) or balancing on roof
+  // Arms
   if (!gameOver && !returning) {
     ctx.strokeStyle = skin.jacket;
     ctx.lineWidth = 7;
@@ -614,23 +694,35 @@ function draw() {
       ctx.lineTo(24 + swing * 0.45, 0);
     } else {
       ctx.moveTo(4, 6);
-      ctx.lineTo(14, 18); // holding roof edge
+      ctx.lineTo(14, 18);
     }
     ctx.stroke();
   }
 
-  // Puffer Jacket Body (with quilted ribs & zipper!)
+  // Jacket Body
   ctx.fillStyle = shockTimer > 0 && Math.floor(nowSec()*30)%2===0 ? '#38bdf8' : skin.jacket;
   ctx.beginPath(); ctx.roundRect(-16, -2, 30, 28, 9); ctx.fill();
-  // Puffer jacket ribs
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-14, 7); ctx.lineTo(12, 7);
-  ctx.moveTo(-14, 16); ctx.lineTo(12, 16);
-  ctx.stroke();
 
-  // Snood (warm neck gaiter covering lower face/neck!)
+  if (skin.stripes) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-10, 0, 2, 24);
+    ctx.fillRect(-6, 0, 2, 24);
+  } else if (skin.tie) {
+    // RZD Driver white shirt & red tie
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.moveTo(4, -2); ctx.lineTo(12, -2); ctx.lineTo(8, 12); ctx.fill();
+    ctx.fillStyle = skin.tie;
+    ctx.fillRect(7, 0, 3, 12);
+  } else {
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-14, 7); ctx.lineTo(12, 7);
+    ctx.moveTo(-14, 16); ctx.lineTo(12, 16);
+    ctx.stroke();
+  }
+
+  // Snood
   if (skin.snood) {
     ctx.fillStyle = skin.snood;
     ctx.beginPath(); ctx.roundRect(-14, -7, 28, 12, 5); ctx.fill();
@@ -638,24 +730,22 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(-12, -2); ctx.lineTo(12, -2); ctx.stroke();
   }
 
-  // Hood behind head
+  // Hood
   if (skin.hat === 'hood') {
     ctx.fillStyle = skin.jacket;
     ctx.beginPath(); ctx.arc(-2, -12, 18, Math.PI * 0.55, Math.PI * 1.65); ctx.fill();
   }
 
-  // Detailed Pug Head & Wrinkles
+  // Head
   ctx.fillStyle = skin.fur;
   ctx.beginPath(); ctx.arc(0, -13, 14.5, 0, Math.PI * 2); ctx.fill();
-  // Forehead pug wrinkles
-  ctx.strokeStyle = '#92400e';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#92400e'; ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(-3, -21); ctx.quadraticCurveTo(3, -23, 8, -21);
   ctx.moveTo(-2, -18); ctx.quadraticCurveTo(3, -20, 7, -18);
   ctx.stroke();
 
-  // Floppy Pug Ear blowing in wind
+  // Ear
   ctx.fillStyle = '#1c1917';
   ctx.beginPath();
   ctx.moveTo(-8, -21);
@@ -663,15 +753,27 @@ function draw() {
   ctx.lineTo(-14, -10);
   ctx.fill();
 
-  // Ushanka Hat
+  // Hats (Ushanka / RZD Cap / Beanie)
   if (skin.hat === 'ushanka') {
     ctx.fillStyle = '#57534e';
     ctx.beginPath(); ctx.roundRect(-15, -29, 30, 13, 5); ctx.fill();
     ctx.fillStyle = '#dc2626';
     ctx.beginPath(); ctx.arc(2, -22, 2.5, 0, Math.PI * 2); ctx.fill();
+  } else if (skin.hat === 'cap') {
+    ctx.fillStyle = '#1e3a8a';
+    ctx.beginPath(); ctx.roundRect(-15, -27, 30, 9, 4); ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-14, -21, 28, 3);
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.roundRect(4, -20, 16, 4, 2); ctx.fill(); // visor
+  } else if (skin.hat === 'beanie') {
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath(); ctx.arc(0, -17, 15, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-14, -20, 28, 3);
   }
 
-  // Pug Dark Muzzle or Mr. Robot Mask
+  // Muzzle or Mask
   if (skin.mask) {
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(2, -12, 13, 0, Math.PI * 2); ctx.fill();
@@ -680,14 +782,13 @@ function draw() {
   } else {
     ctx.fillStyle = '#1c1917';
     ctx.beginPath(); ctx.ellipse(6, -10, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
-    // Nose highlight
     ctx.fillStyle = '#57534e';
     ctx.beginPath(); ctx.arc(9, -12, 2, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Expressive Pug Eyes or Cyber Visor
+  // Eyes or Sunglasses/Visor
   if (skin.glasses) {
-    ctx.fillStyle = '#06b6d4';
+    ctx.fillStyle = skin.id === 'adidas' ? '#09090b' : '#06b6d4';
     ctx.beginPath(); ctx.roundRect(-3, -18, 18, 6, 3); ctx.fill();
   } else {
     ctx.fillStyle = '#fff';
@@ -703,9 +804,15 @@ function draw() {
     const px = ((p.x - scroll * 1.45) % (W + 500) + (W + 500)) % (W + 500) - 250;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
     ctx.fillRect(px, 0, 6, H);
-    // Bracket holding the wire
     ctx.fillRect(px - 12, wireY - 4, 24, 4);
   });
+
+  // Highway Overpass Bridge (foreground concrete bridge!)
+  if (overpassX < W + 100 && overpassX + 180 > -100) {
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.92)';
+    ctx.fillRect(overpassX, 0, 32, H);
+    ctx.fillRect(overpassX + 148, 0, 32, H);
+  }
 
   // Wind lines
   if (speed > 110) {
@@ -736,7 +843,7 @@ function draw() {
     ctx.fillRect(0, 0, W, H);
   }
 
-  // Grip Meter above Pug
+  // Grip Meter
   if (!gameOver) {
     const barW = 50, barH = 6;
     const gx = curPugX - barW / 2;
