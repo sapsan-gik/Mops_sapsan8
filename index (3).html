@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Мопс на Сапсане v1.1</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  body { background: #0f172a; color: #fff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
+  canvas { display: block; width: 100%; flex: 1; touch-action: none; }
+  .hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; gap: 6px; z-index: 5; }
+  .badge { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(6px); padding: 6px 10px; border-radius: 10px; font-size: 13px; font-weight: 700; border: 1px solid rgba(255,255,255,0.15); }
+  .controls { background: #1e293b; padding: 10px 12px; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .slider-wrap { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px; }
+  input[type=range] { flex: 1; accent-color: #ef4444; height: 6px; cursor: pointer; }
+  .btn { background: #334155; color: #f8fafc; border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s; }
+  .btn:active { transform: scale(0.95); }
+  .btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+  .btn.skin-btn { background: #7c3aed; border-color: #a78bfa; }
+  .overlay { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.85); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; z-index: 20; text-align: center; padding: 20px; }
+  .overlay.show { display: flex; }
+  .overlay h2 { font-size: 28px; color: #f87171; }
+  .overlay p { font-size: 16px; color: #cbd5e1; }
+  .btn-big { background: #22c55e; color: #052e16; border: none; padding: 14px 28px; border-radius: 14px; font-size: 18px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 15px rgba(34,197,94,0.4); }
+</style>
+</head>
+<body>
+
+<div class="hud-top">
+  <div class="badge" id="stationBadge">☀️ День | Остановка: 02:00</div>
+  <div class="badge" id="distBadge">0.0 км | Рекорд: 0.0 км</div>
+</div>
+
+<canvas id="game"></canvas>
+
+<div class="overlay" id="gameOver">
+  <h2>💨 СДУЛО ВЕТРОМ!</h2>
+  <p id="finalStats">Пройдено: 0.0 км</p>
+  <button class="btn-big" id="restartBtn">Вернуться на поезд</button>
+</div>
+
+<div class="controls">
+  <div class="row">
+    <div class="slider-wrap">
+      <span style="font-size:12px;color:#94a3b8;">Скорость:</span>
+      <input type="range" id="speedSlider" min="40" max="250" value="140">
+      <span id="speedVal" style="font-size:13px;font-weight:700;color:#38bdf8;min-width:62px;text-align:right;">140 км/ч</span>
+    </div>
+    <button class="btn skin-btn" id="skinBtn">👕 Скин: Худи</button>
+  </div>
+  <div class="row">
+    <button class="btn active" id="autoBtn">⏱️ Авто (2м)</button>
+    <button class="btn" id="timeBtn">☀️ День</button>
+    <button class="btn" id="weatherBtn">☁️ Ясно</button>
+  </div>
+</div>
+
+<script>
+if (window.Telegram && window.Telegram.WebApp) {
+  window.Telegram.WebApp.ready();
+  window.Telegram.WebApp.expand();
+}
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = canvas.width = canvas.clientWidth;
+  H = canvas.height = canvas.clientHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const SKINS = [
+  { id: 'hoodie', name: 'Худи', body: '#18181b', hood: '#09090b', fur: '#d6a86c', mask: false, hat: 'none', glasses: false },
+  { id: 'hacker', name: 'Мистер Робот', body: '#111827', hood: '#030712', fur: '#f8fafc', mask: true, hat: 'none', glasses: false },
+  { id: 'ushanka', name: 'Ушанка', body: '#7f1d1d', hood: null, fur: '#d6a86c', mask: false, hat: 'ushanka', glasses: false },
+  { id: 'cyber', name: 'Киберпанк', body: '#312e81', hood: '#1e1b4b', fur: '#e2b87d', mask: false, hat: 'none', glasses: true }
+];
+let skinIdx = parseInt(localStorage.getItem('sapsan_skin') || '0') % SKINS.length;
+
+let speed = 140;
+let autoSpeed = true;
+let timeMode = 0; // 0: day, 1: sunset, 2: night
+let weatherMode = 0; // 0: clear, 1: rain, 2: fog
+let distance = 0;
+let record = parseFloat(localStorage.getItem('sapsan_record') || '0');
+let stationTimer = 120;
+let atStation = false;
+let stationPause = 0;
+
+let holding = false;
+let grip = 100;
+let blownAway = false;
+let pugX = 0, pugY = 0, pugVx = 0, pugVy = 0, pugAngle = 0;
+let returning = false;
+let scroll = 0;
+
+// Parallax background elements
+const mountains = Array.from({length: 8}, (_, i) => ({ x: i * 240, w: 280 + (i%3)*70, h: 90 + (i%4)*35 }));
+const farTrees = Array.from({length: 25}, (_, i) => ({ x: i * 90, h: 32 + (i%3)*12, type: i%2 }));
+const nearTrees = Array.from({length: 16}, (_, i) => ({ x: i * 160, h: 55 + (i%3)*18, type: i%2 }));
+const poles = Array.from({length: 8}, (_, i) => ({ x: i * 260 }));
+const clouds = Array.from({length: 6}, (_, i) => ({ x: i * 220, y: 35 + (i%3)*25, s: 0.8 + (i%3)*0.25 }));
+const raindrops = Array.from({length: 70}, () => ({ x: Math.random()*1000, y: Math.random()*600, l: 10 + Math.random()*12 }));
+const windLines = Array.from({length: 12}, () => ({ x: Math.random()*1000, y: Math.random()*500, l: 40 + Math.random()*80 }));
+
+const speedSlider = document.getElementById('speedSlider');
+const speedVal = document.getElementById('speedVal');
+const skinBtn = document.getElementById('skinBtn');
+const autoBtn = document.getElementById('autoBtn');
+const timeBtn = document.getElementById('timeBtn');
+const weatherBtn = document.getElementById('weatherBtn');
+const stationBadge = document.getElementById('stationBadge');
+const distBadge = document.getElementById('distBadge');
+const gameOverEl = document.getElementById('gameOver');
+const finalStats = document.getElementById('finalStats');
+const restartBtn = document.getElementById('restartBtn');
+
+skinBtn.textContent = `👕 Скин: ${SKINS[skinIdx].name}`;
+
+speedSlider.addEventListener('input', (e) => {
+  speed = parseInt(e.target.value);
+  speedVal.textContent = speed + ' км/ч';
+  autoSpeed = false;
+  autoBtn.classList.remove('active');
+});
+
+skinBtn.addEventListener('click', () => {
+  skinIdx = (skinIdx + 1) % SKINS.length;
+  localStorage.setItem('sapsan_skin', skinIdx);
+  skinBtn.textContent = `👕 Скин: ${SKINS[skinIdx].name}`;
+});
+
+autoBtn.addEventListener('click', () => {
+  autoSpeed = !autoSpeed;
+  autoBtn.classList.toggle('active', autoSpeed);
+});
+
+const TIME_NAMES = ['☀️ День', '🌅 Закат', '🌙 Ночь'];
+timeBtn.addEventListener('click', () => {
+  timeMode = (timeMode + 1) % 3;
+  timeBtn.textContent = TIME_NAMES[timeMode];
+});
+
+const WEATHER_NAMES = ['☁️ Ясно', '🌧️ Дождь', '🌫️ Туман'];
+weatherBtn.addEventListener('click', () => {
+  weatherMode = (weatherMode + 1) % 3;
+  weatherBtn.textContent = WEATHER_NAMES[weatherMode];
+});
+
+function setHold(val) {
+  if (!blownAway) holding = val;
+}
+canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); setHold(true); });
+window.addEventListener('pointerup', () => setHold(false));
+window.addEventListener('keydown', (e) => { if (e.code === 'Space') setHold(true); });
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') setHold(false); });
+
+restartBtn.addEventListener('click', () => {
+  blownAway = false;
+  returning = true;
+  grip = 100;
+  distance = 0;
+  gameOverEl.classList.remove('show');
+});
+
+function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function update(dt) {
+  if (autoSpeed && !blownAway) {
+    if (atStation) {
+      speed = Math.max(0, speed - 90 * dt);
+      if (speed === 0) {
+        stationPause -= dt;
+        if (stationPause <= 0) {
+          atStation = false;
+          stationTimer = 120;
+        }
+      }
+    } else {
+      stationTimer -= dt;
+      if (stationTimer <= 0) {
+        atStation = true;
+        stationPause = 4;
+      } else {
+        const target = 160 + Math.sin(nowSec() * 0.5) * 75;
+        speed += (target - speed) * 0.8 * dt;
+      }
+    }
+    speedSlider.value = Math.round(speed);
+    speedVal.textContent = Math.round(speed) + ' км/ч';
+  }
+
+  const pxSpeed = speed * 4.2;
+  scroll += pxSpeed * dt;
+
+  if (!blownAway) {
+    distance += (speed / 3600) * dt;
+    if (distance > record) {
+      record = distance;
+      localStorage.setItem('sapsan_record', record.toFixed(2));
+    }
+
+    const drain = Math.max(0, (speed - 55) * 0.24) * (weatherMode === 1 ? 1.25 : 1);
+    if (holding) {
+      grip = Math.min(100, grip + 38 * dt);
+    } else {
+      grip -= drain * dt;
+    }
+
+    if (grip <= 0) {
+      grip = 0;
+      blownAway = true;
+      pugVx = -180 - speed * 1.4;
+      pugVy = -140;
+      finalStats.textContent = `Пройдено: ${distance.toFixed(2)} км | Рекорд: ${record.toFixed(2)} км`;
+      setTimeout(() => { if (blownAway) gameOverEl.classList.add('show'); }, 650);
+    }
+  } else {
+    pugX += pugVx * dt;
+    pugY += pugVy * dt;
+    pugVy += 480 * dt;
+    pugAngle -= 7 * dt;
+  }
+
+  if (returning) {
+    pugX += (0 - pugX) * 10 * dt;
+    pugY += (0 - pugY) * 10 * dt;
+    pugAngle += (0 - pugAngle) * 10 * dt;
+    if (Math.hypot(pugX, pugY) < 1.5) {
+      pugX = 0; pugY = 0; pugAngle = 0;
+      returning = false;
+    }
+  }
+
+  stationBadge.textContent = `${TIME_NAMES[timeMode]} | ${atStation ? 'Станция!' : 'Остановка: ' + formatTime(stationTimer)}`;
+  distBadge.textContent = `${distance.toFixed(1)} км | Рекорд: ${record.toFixed(1)} км`;
+}
+
+function nowSec() { return performance.now() / 1000; }
+
+function draw() {
+  const groundY = H * 0.74;
+
+  // Sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+  if (timeMode === 0) {
+    skyGrad.addColorStop(0, '#1d4ed8');
+    skyGrad.addColorStop(1, '#93c5fd');
+  } else if (timeMode === 1) {
+    skyGrad.addColorStop(0, '#311042');
+    skyGrad.addColorStop(0.55, '#be185d');
+    skyGrad.addColorStop(1, '#fb923c');
+  } else {
+    skyGrad.addColorStop(0, '#020617');
+    skyGrad.addColorStop(1, '#1e293b');
+  }
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, groundY);
+
+  // Sun / Moon & Stars
+  if (timeMode === 2) {
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath(); ctx.arc(W * 0.16, H * 0.16, 22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#020617';
+    ctx.beginPath(); ctx.arc(W * 0.16 + 8, H * 0.16 - 5, 19, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    for (let i = 0; i < 25; i++) {
+      ctx.fillRect((i * 137) % W, (i * 73) % (groundY * 0.55), 2, 2);
+    }
+  } else {
+    ctx.fillStyle = timeMode === 0 ? '#fde047' : '#fed7aa';
+    ctx.beginPath(); ctx.arc(W * 0.16, timeMode === 0 ? H * 0.16 : groundY - 35, 28, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Clouds
+  ctx.fillStyle = timeMode === 2 ? 'rgba(148,163,184,0.18)' : 'rgba(255,255,255,0.75)';
+  clouds.forEach(c => {
+    const cx = ((c.x - scroll * 0.08) % (W + 300) + (W + 300)) % (W + 300) - 150;
+    ctx.beginPath();
+    ctx.arc(cx, c.y, 22 * c.s, 0, Math.PI * 2);
+    ctx.arc(cx + 20 * c.s, c.y - 6 * c.s, 26 * c.s, 0, Math.PI * 2);
+    ctx.arc(cx + 42 * c.s, c.y, 20 * c.s, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Distant Mountains / Hills
+  ctx.fillStyle = timeMode === 0 ? '#64748b' : (timeMode === 1 ? '#4c1d95' : '#0f172a');
+  mountains.forEach(m => {
+    const mx = ((m.x - scroll * 0.15) % (W + 600) + (W + 600)) % (W + 600) - 300;
+    ctx.beginPath();
+    ctx.moveTo(mx, groundY);
+    ctx.lineTo(mx + m.w * 0.5, groundY - m.h);
+    ctx.lineTo(mx + m.w, groundY);
+    ctx.fill();
+    // Snow cap
+    ctx.fillStyle = timeMode === 2 ? '#334155' : 'rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(mx + m.w * 0.5, groundY - m.h);
+    ctx.lineTo(mx + m.w * 0.38, groundY - m.h * 0.72);
+    ctx.lineTo(mx + m.w * 0.62, groundY - m.h * 0.72);
+    ctx.fill();
+    ctx.fillStyle = timeMode === 0 ? '#64748b' : (timeMode === 1 ? '#4c1d95' : '#0f172a');
+  });
+
+  // Far Forest Layer
+  farTrees.forEach(t => {
+    const tx = ((t.x - scroll * 0.35) % (W + 300) + (W + 300)) % (W + 300) - 150;
+    ctx.fillStyle = timeMode === 0 ? '#15803d' : (timeMode === 1 ? '#1e1b4b' : '#064e3b');
+    ctx.beginPath();
+    ctx.moveTo(tx, groundY);
+    ctx.lineTo(tx + 14, groundY - t.h);
+    ctx.lineTo(tx + 28, groundY);
+    ctx.fill();
+  });
+
+  // Near Forest Layer
+  nearTrees.forEach(t => {
+    const tx = ((t.x - scroll * 0.65) % (W + 400) + (W + 400)) % (W + 400) - 200;
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(tx + 14, groundY - 14, 6, 14);
+    ctx.fillStyle = timeMode === 0 ? '#16a34a' : (timeMode === 1 ? '#312e81' : '#065f46');
+    if (t.type === 0) {
+      ctx.beginPath();
+      ctx.moveTo(tx, groundY - 10);
+      ctx.lineTo(tx + 17, groundY - t.h);
+      ctx.lineTo(tx + 34, groundY - 10);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(tx + 17, groundY - t.h * 0.65, 18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  // Ground & Gravel Embankment
+  ctx.fillStyle = timeMode === 2 ? '#064e3b' : '#22c55e';
+  ctx.fillRect(0, groundY, W, 16);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, groundY + 16, W, H - groundY - 16);
+
+  // Sleepers & Rail
+  const sleeperOffset = scroll % 28;
+  ctx.fillStyle = '#1e293b';
+  for (let x = -sleeperOffset; x < W; x += 28) {
+    ctx.fillRect(x, groundY + 18, 16, 8);
+  }
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(0, groundY + 15, W, 4);
+
+  // Train geometry
+  const trainW = Math.min(W * 0.86, 480);
+  const trainH = 98;
+  const trainX = (W - trainW) * 0.45;
+  const trainY = groundY - trainH + 14;
+
+  // Bogies / Wheels
+  const wheelAngle = scroll * 0.08;
+  [trainX + 65, trainX + 125, trainX + trainW - 135, trainX + trainW - 75].forEach(wx => {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.arc(wx, groundY + 9, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(wx + Math.cos(wheelAngle)*8, groundY + 9 + Math.sin(wheelAngle)*8);
+    ctx.lineTo(wx - Math.cos(wheelAngle)*8, groundY + 9 - Math.sin(wheelAngle)*8);
+    ctx.stroke();
+  });
+
+  // Train Body
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.roundRect(trainX, trainY, trainW - 45, trainH - 12, [18, 6, 4, 12]);
+  ctx.fill();
+
+  // Aerodynamic Nose
+  ctx.beginPath();
+  ctx.moveTo(trainX + trainW - 50, trainY);
+  ctx.quadraticCurveTo(trainX + trainW + 15, trainY + 25, trainX + trainW + 25, trainY + trainH - 12);
+  ctx.lineTo(trainX + trainW - 50, trainY + trainH - 12);
+  ctx.fill();
+
+  // Sapsan Red & Blue Stripes
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(trainX + 4, trainY + 56, trainW - 35, 13);
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(trainX + 4, trainY + 69, trainW - 35, 5);
+
+  // Cockpit window & Headlight
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.moveTo(trainX + trainW - 42, trainY + 10);
+  ctx.lineTo(trainX + trainW + 6, trainY + 42);
+  ctx.lineTo(trainX + trainW - 42, trainY + 42);
+  ctx.fill();
+
+  if (timeMode > 0) {
+    const beam = ctx.createLinearGradient(trainX + trainW + 20, trainY + 65, trainX + trainW + 240, trainY + 85);
+    beam.addColorStop(0, 'rgba(254, 240, 138, 0.65)');
+    beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(trainX + trainW + 20, trainY + 62);
+    ctx.lineTo(trainX + trainW + 240, trainY + 40);
+    ctx.lineTo(trainX + trainW + 240, trainY + 110);
+    ctx.fill();
+  }
+
+  // Passenger Windows
+  const winCount = Math.max(2, Math.floor((trainW - 160) / 62));
+  for (let i = 0; i < winCount; i++) {
+    const wx = trainX + 26 + i * 62;
+    ctx.fillStyle = timeMode === 2 ? '#fef08a' : '#1e293b';
+    ctx.beginPath(); ctx.roundRect(wx, trainY + 16, 46, 30, 6); ctx.fill();
+    // Passenger silhouette
+    ctx.fillStyle = timeMode === 2 ? '#475569' : '#cbd5e1';
+    ctx.beginPath(); ctx.arc(wx + 23, trainY + 30, 8, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Door & Handlebar
+  const doorX = trainX + trainW - 102;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(doorX, trainY + 14, 42, 68, 5); ctx.fill(); ctx.stroke();
+
+  const barX = doorX + 5;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(barX, trainY + 30); ctx.lineTo(barX, trainY + 66); ctx.stroke();
+
+  // Draw Pug with active Skin
+  const skin = SKINS[skinIdx];
+  const windForce = Math.max(0, (speed - 50) / 200);
+  const swing = blownAway ? 0 : Math.sin(nowSec() * 16) * (2 + windForce * 6) + windForce * 14;
+  const basePugX = barX - 24 - swing * 0.5;
+  const basePugY = trainY + 44 + Math.abs(swing) * 0.2;
+
+  ctx.save();
+  ctx.translate(basePugX + pugX, basePugY + pugY);
+  ctx.rotate(pugAngle - swing * 0.025);
+
+  // Arms holding bar (if not blown away)
+  if (!blownAway && !returning) {
+    ctx.strokeStyle = skin.body;
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(8, 6);
+    ctx.lineTo(24 + swing * 0.5, 2);
+    ctx.stroke();
+  }
+
+  // Outfit / Body
+  ctx.fillStyle = skin.body;
+  ctx.beginPath(); ctx.roundRect(-18, 2, 34, 34, 10); ctx.fill();
+
+  // Hood behind head
+  if (skin.hood) {
+    ctx.fillStyle = skin.hood;
+    ctx.beginPath(); ctx.arc(-2, -8, 19, Math.PI * 0.55, Math.PI * 1.65); ctx.fill();
+  }
+
+  // Pug Head
+  ctx.fillStyle = skin.fur;
+  ctx.beginPath(); ctx.arc(0, -8, 16, 0, Math.PI * 2); ctx.fill();
+
+  // Flying Ear
+  ctx.fillStyle = '#292524';
+  ctx.beginPath();
+  ctx.moveTo(-10, -16);
+  ctx.lineTo(-26 - windForce * 8, -20 + Math.sin(nowSec()*25)*3);
+  ctx.lineTo(-16, -6);
+  ctx.fill();
+
+  // Ushanka Hat Skin
+  if (skin.hat === 'ushanka') {
+    ctx.fillStyle = '#57534e';
+    ctx.beginPath(); ctx.roundRect(-17, -26, 34, 14, 6); ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath(); ctx.arc(2, -19, 3, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Muzzle or Mr. Robot Mask
+  if (skin.mask) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(2, -7, 14, 0, Math.PI * 2); ctx.fill();
+    // Mustache & goatee
+    ctx.strokeStyle = '#09090b'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-3, -2); ctx.quadraticCurveTo(3, -5, 10, -1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(4, 2); ctx.lineTo(4, 6); ctx.stroke();
+  } else {
+    ctx.fillStyle = '#292524';
+    ctx.beginPath(); ctx.ellipse(6, -4, 9, 7, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Eyes or Cyberpunk Visor
+  if (skin.glasses) {
+    ctx.fillStyle = '#06b6d4';
+    ctx.shadowColor = '#22d3ee'; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.roundRect(-4, -14, 20, 7, 3); ctx.fill();
+    ctx.shadowBlur = 0;
+  } else {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(-2, -11, 4, 0, Math.PI * 2); ctx.arc(8, -11, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.arc(-1, -11, 2, 0, Math.PI * 2); ctx.arc(9, -11, 2, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Foreground Catenary Poles (fast parallax)
+  poles.forEach(p => {
+    const px = ((p.x - scroll * 1.45) % (W + 500) + (W + 500)) % (W + 500) - 250;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+    ctx.fillRect(px, 0, 6, H);
+  });
+
+  // Wind lines at high speed
+  if (speed > 110) {
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(speed - 110) / 280})`;
+    ctx.lineWidth = 2;
+    windLines.forEach(w => {
+      const wx = ((w.x - scroll * 2.2) % (W + 200) + (W + 200)) % (W + 200) - 100;
+      ctx.beginPath(); ctx.moveTo(wx, w.y % groundY); ctx.lineTo(wx + w.l, w.y % groundY); ctx.stroke();
+    });
+  }
+
+  // Rain weather
+  if (weatherMode === 1) {
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.6)';
+    ctx.lineWidth = 1.5;
+    raindrops.forEach(r => {
+      const rx = ((r.x - scroll * 1.5) % W + W) % W;
+      const ry = (r.y + nowSec() * 650) % H;
+      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 8, ry + r.l); ctx.stroke();
+    });
+  }
+
+  // Fog weather
+  if (weatherMode === 2) {
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Grip Meter above Pug
+  if (!blownAway) {
+    const barW = 54, barH = 7;
+    const gx = basePugX - barW / 2;
+    const gy = basePugY - 40;
+    ctx.fillStyle = 'rgba(15,23,42,0.8)';
+    ctx.beginPath(); ctx.roundRect(gx - 2, gy - 2, barW + 4, barH + 4, 4); ctx.fill();
+    ctx.fillStyle = grip > 50 ? '#22c55e' : (grip > 25 ? '#eab308' : '#ef4444');
+    ctx.beginPath(); ctx.roundRect(gx, gy, barW * (grip / 100), barH, 3); ctx.fill();
+  }
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
