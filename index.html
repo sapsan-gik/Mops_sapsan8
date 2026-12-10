@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Мопс на Сапсане v1.1</title>
+<title>Мопс на Сапсане v1.2</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
@@ -12,10 +12,10 @@
   .hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; gap: 6px; z-index: 5; }
   .badge { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(6px); padding: 6px 10px; border-radius: 10px; font-size: 13px; font-weight: 700; border: 1px solid rgba(255,255,255,0.15); }
   .controls { background: #1e293b; padding: 10px 12px; border-top: 1px solid #334155; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .slider-wrap { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px; }
-  input[type=range] { flex: 1; accent-color: #ef4444; height: 6px; cursor: pointer; }
-  .btn { background: #334155; color: #f8fafc; border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .slider-wrap { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 190px; }
+  input[type=range] { flex: 1; accent-color: #ef4444; height: 8px; cursor: pointer; }
+  .btn { background: #334155; color: #f8fafc; border: 1px solid #475569; padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s; }
   .btn:active { transform: scale(0.95); }
   .btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
   .btn.skin-btn { background: #7c3aed; border-color: #a78bfa; }
@@ -48,7 +48,7 @@
       <input type="range" id="speedSlider" min="40" max="250" value="140">
       <span id="speedVal" style="font-size:13px;font-weight:700;color:#38bdf8;min-width:62px;text-align:right;">140 км/ч</span>
     </div>
-    <button class="btn skin-btn" id="skinBtn">👕 Скин: Худи</button>
+    <button class="btn skin-btn" id="skinBtn">👕 Худи</button>
   </div>
   <div class="row">
     <button class="btn active" id="autoBtn">⏱️ Авто (2м)</button>
@@ -61,6 +61,9 @@
 if (window.Telegram && window.Telegram.WebApp) {
   window.Telegram.WebApp.ready();
   window.Telegram.WebApp.expand();
+  if (window.Telegram.WebApp.disableVerticalSwipes) {
+    window.Telegram.WebApp.disableVerticalSwipes();
+  }
 }
 
 const canvas = document.getElementById('game');
@@ -99,14 +102,15 @@ let pugX = 0, pugY = 0, pugVx = 0, pugVy = 0, pugAngle = 0;
 let returning = false;
 let scroll = 0;
 
-// Parallax background elements
-const mountains = Array.from({length: 8}, (_, i) => ({ x: i * 240, w: 280 + (i%3)*70, h: 90 + (i%4)*35 }));
-const farTrees = Array.from({length: 25}, (_, i) => ({ x: i * 90, h: 32 + (i%3)*12, type: i%2 }));
-const nearTrees = Array.from({length: 16}, (_, i) => ({ x: i * 160, h: 55 + (i%3)*18, type: i%2 }));
+// Smooth green hills + rich forest + poles (NO mountains)
+const hills = Array.from({length: 6}, (_, i) => ({ x: i * 320, r: 160 + (i%3)*45, h: 48 + (i%3)*18 }));
+const farTrees = Array.from({length: 28}, (_, i) => ({ x: i * 75, h: 36 + (i%4)*10, type: i%2 }));
+const nearTrees = Array.from({length: 18}, (_, i) => ({ x: i * 140, h: 62 + (i%3)*16, type: i%2 }));
+const bushes = Array.from({length: 22}, (_, i) => ({ x: i * 110, r: 12 + (i%3)*5 }));
 const poles = Array.from({length: 8}, (_, i) => ({ x: i * 260 }));
-const clouds = Array.from({length: 6}, (_, i) => ({ x: i * 220, y: 35 + (i%3)*25, s: 0.8 + (i%3)*0.25 }));
-const raindrops = Array.from({length: 70}, () => ({ x: Math.random()*1000, y: Math.random()*600, l: 10 + Math.random()*12 }));
-const windLines = Array.from({length: 12}, () => ({ x: Math.random()*1000, y: Math.random()*500, l: 40 + Math.random()*80 }));
+const clouds = Array.from({length: 7}, (_, i) => ({ x: i * 200, y: 38 + (i%3)*24, s: 0.8 + (i%3)*0.25 }));
+const raindrops = Array.from({length: 110}, () => ({ x: Math.random()*1000, y: Math.random()*800, l: 14 + Math.random()*14 }));
+const windLines = Array.from({length: 14}, () => ({ x: Math.random()*1000, y: Math.random()*600, l: 45 + Math.random()*80 }));
 
 const speedSlider = document.getElementById('speedSlider');
 const speedVal = document.getElementById('speedVal');
@@ -120,19 +124,21 @@ const gameOverEl = document.getElementById('gameOver');
 const finalStats = document.getElementById('finalStats');
 const restartBtn = document.getElementById('restartBtn');
 
-skinBtn.textContent = `👕 Скин: ${SKINS[skinIdx].name}`;
+skinBtn.textContent = `👕 ${SKINS[skinIdx].name}`;
 
-speedSlider.addEventListener('input', (e) => {
+function onSliderChange(e) {
   speed = parseInt(e.target.value);
   speedVal.textContent = speed + ' км/ч';
   autoSpeed = false;
   autoBtn.classList.remove('active');
-});
+}
+speedSlider.addEventListener('input', onSliderChange);
+speedSlider.addEventListener('change', onSliderChange);
 
 skinBtn.addEventListener('click', () => {
   skinIdx = (skinIdx + 1) % SKINS.length;
   localStorage.setItem('sapsan_skin', skinIdx);
-  skinBtn.textContent = `👕 Скин: ${SKINS[skinIdx].name}`;
+  skinBtn.textContent = `👕 ${SKINS[skinIdx].name}`;
 });
 
 autoBtn.addEventListener('click', () => {
@@ -157,6 +163,7 @@ function setHold(val) {
 }
 canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); setHold(true); });
 window.addEventListener('pointerup', () => setHold(false));
+window.addEventListener('pointercancel', () => setHold(false));
 window.addEventListener('keydown', (e) => { if (e.code === 'Space') setHold(true); });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space') setHold(false); });
 
@@ -173,6 +180,8 @@ function formatTime(sec) {
   const s = Math.floor(sec % 60);
   return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
 }
+
+function nowSec() { return performance.now() / 1000; }
 
 let lastTime = performance.now();
 function loop(now) {
@@ -201,7 +210,7 @@ function update(dt) {
         atStation = true;
         stationPause = 4;
       } else {
-        const target = 160 + Math.sin(nowSec() * 0.5) * 75;
+        const target = 165 + Math.sin(nowSec() * 0.5) * 75;
         speed += (target - speed) * 0.8 * dt;
       }
     }
@@ -219,9 +228,10 @@ function update(dt) {
       localStorage.setItem('sapsan_record', record.toFixed(2));
     }
 
-    const drain = Math.max(0, (speed - 55) * 0.24) * (weatherMode === 1 ? 1.25 : 1);
+    // Balanced grip drain so 100-250 km/h is totally playable!
+    const drain = Math.max(0, (speed - 75) * 0.14) * (weatherMode === 1 ? 1.15 : 1);
     if (holding) {
-      grip = Math.min(100, grip + 38 * dt);
+      grip = Math.min(100, grip + 45 * dt);
     } else {
       grip -= drain * dt;
     }
@@ -255,14 +265,15 @@ function update(dt) {
   distBadge.textContent = `${distance.toFixed(1)} км | Рекорд: ${record.toFixed(1)} км`;
 }
 
-function nowSec() { return performance.now() / 1000; }
-
 function draw() {
   const groundY = H * 0.74;
 
-  // Sky gradient
+  // Sky gradient (darker when raining)
   const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
-  if (timeMode === 0) {
+  if (weatherMode === 1 && timeMode === 0) {
+    skyGrad.addColorStop(0, '#334155');
+    skyGrad.addColorStop(1, '#64748b');
+  } else if (timeMode === 0) {
     skyGrad.addColorStop(0, '#1d4ed8');
     skyGrad.addColorStop(1, '#93c5fd');
   } else if (timeMode === 1) {
@@ -276,23 +287,25 @@ function draw() {
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, W, groundY);
 
-  // Sun / Moon & Stars
-  if (timeMode === 2) {
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath(); ctx.arc(W * 0.16, H * 0.16, 22, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#020617';
-    ctx.beginPath(); ctx.arc(W * 0.16 + 8, H * 0.16 - 5, 19, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff';
-    for (let i = 0; i < 25; i++) {
-      ctx.fillRect((i * 137) % W, (i * 73) % (groundY * 0.55), 2, 2);
+  // Sun / Moon & Stars (hidden in heavy rain)
+  if (weatherMode !== 1) {
+    if (timeMode === 2) {
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(W * 0.16, H * 0.16, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#020617';
+      ctx.beginPath(); ctx.arc(W * 0.16 + 8, H * 0.16 - 5, 19, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      for (let i = 0; i < 25; i++) {
+        ctx.fillRect((i * 137) % W, (i * 73) % (groundY * 0.55), 2, 2);
+      }
+    } else {
+      ctx.fillStyle = timeMode === 0 ? '#fde047' : '#fed7aa';
+      ctx.beginPath(); ctx.arc(W * 0.16, timeMode === 0 ? H * 0.16 : groundY - 35, 28, 0, Math.PI * 2); ctx.fill();
     }
-  } else {
-    ctx.fillStyle = timeMode === 0 ? '#fde047' : '#fed7aa';
-    ctx.beginPath(); ctx.arc(W * 0.16, timeMode === 0 ? H * 0.16 : groundY - 35, 28, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Clouds
-  ctx.fillStyle = timeMode === 2 ? 'rgba(148,163,184,0.18)' : 'rgba(255,255,255,0.75)';
+  // Clouds (dark storm clouds in rain)
+  ctx.fillStyle = weatherMode === 1 ? 'rgba(51,65,85,0.85)' : (timeMode === 2 ? 'rgba(148,163,184,0.18)' : 'rgba(255,255,255,0.78)');
   clouds.forEach(c => {
     const cx = ((c.x - scroll * 0.08) % (W + 300) + (W + 300)) % (W + 300) - 150;
     ctx.beginPath();
@@ -302,23 +315,13 @@ function draw() {
     ctx.fill();
   });
 
-  // Distant Mountains / Hills
-  ctx.fillStyle = timeMode === 0 ? '#64748b' : (timeMode === 1 ? '#4c1d95' : '#0f172a');
-  mountains.forEach(m => {
-    const mx = ((m.x - scroll * 0.15) % (W + 600) + (W + 600)) % (W + 600) - 300;
+  // Soft Rolling Hills (central Russia plains vibe)
+  ctx.fillStyle = timeMode === 0 ? '#4ade80' : (timeMode === 1 ? '#4c1d95' : '#064e3b');
+  hills.forEach(h => {
+    const hx = ((h.x - scroll * 0.16) % (W + 500) + (W + 500)) % (W + 500) - 250;
     ctx.beginPath();
-    ctx.moveTo(mx, groundY);
-    ctx.lineTo(mx + m.w * 0.5, groundY - m.h);
-    ctx.lineTo(mx + m.w, groundY);
+    ctx.ellipse(hx, groundY + 10, h.r, h.h, 0, Math.PI, 0);
     ctx.fill();
-    // Snow cap
-    ctx.fillStyle = timeMode === 2 ? '#334155' : 'rgba(255,255,255,0.5)';
-    ctx.beginPath();
-    ctx.moveTo(mx + m.w * 0.5, groundY - m.h);
-    ctx.lineTo(mx + m.w * 0.38, groundY - m.h * 0.72);
-    ctx.lineTo(mx + m.w * 0.62, groundY - m.h * 0.72);
-    ctx.fill();
-    ctx.fillStyle = timeMode === 0 ? '#64748b' : (timeMode === 1 ? '#4c1d95' : '#0f172a');
   });
 
   // Far Forest Layer
@@ -332,23 +335,39 @@ function draw() {
     ctx.fill();
   });
 
-  // Near Forest Layer
+  // Near Forest Layer (spruce + birch trees)
   nearTrees.forEach(t => {
     const tx = ((t.x - scroll * 0.65) % (W + 400) + (W + 400)) % (W + 400) - 200;
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(tx + 14, groundY - 14, 6, 14);
-    ctx.fillStyle = timeMode === 0 ? '#16a34a' : (timeMode === 1 ? '#312e81' : '#065f46');
     if (t.type === 0) {
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(tx + 14, groundY - 14, 6, 14);
+      ctx.fillStyle = timeMode === 0 ? '#16a34a' : (timeMode === 1 ? '#312e81' : '#065f46');
       ctx.beginPath();
       ctx.moveTo(tx, groundY - 10);
       ctx.lineTo(tx + 17, groundY - t.h);
       ctx.lineTo(tx + 34, groundY - 10);
       ctx.fill();
     } else {
+      // Birch trunk
+      ctx.fillStyle = timeMode === 2 ? '#94a3b8' : '#f8fafc';
+      ctx.fillRect(tx + 14, groundY - 22, 6, 22);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(tx + 14, groundY - 16, 3, 2);
+      ctx.fillRect(tx + 17, groundY - 9, 3, 2);
+      ctx.fillStyle = timeMode === 0 ? '#22c55e' : (timeMode === 1 ? '#3730a3' : '#047857');
       ctx.beginPath();
-      ctx.arc(tx + 17, groundY - t.h * 0.65, 18, 0, Math.PI * 2);
+      ctx.arc(tx + 17, groundY - t.h * 0.62, 19, 0, Math.PI * 2);
       ctx.fill();
     }
+  });
+
+  // Trackside bushes
+  bushes.forEach(b => {
+    const bx = ((b.x - scroll * 0.9) % (W + 300) + (W + 300)) % (W + 300) - 150;
+    ctx.fillStyle = timeMode === 0 ? '#15803d' : '#064e3b';
+    ctx.beginPath();
+    ctx.arc(bx, groundY, b.r, Math.PI, 0);
+    ctx.fill();
   });
 
   // Ground & Gravel Embankment
@@ -411,7 +430,7 @@ function draw() {
   ctx.lineTo(trainX + trainW - 42, trainY + 42);
   ctx.fill();
 
-  if (timeMode > 0) {
+  if (timeMode > 0 || weatherMode === 1) {
     const beam = ctx.createLinearGradient(trainX + trainW + 20, trainY + 65, trainX + trainW + 240, trainY + 85);
     beam.addColorStop(0, 'rgba(254, 240, 138, 0.65)');
     beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
@@ -429,7 +448,6 @@ function draw() {
     const wx = trainX + 26 + i * 62;
     ctx.fillStyle = timeMode === 2 ? '#fef08a' : '#1e293b';
     ctx.beginPath(); ctx.roundRect(wx, trainY + 16, 46, 30, 6); ctx.fill();
-    // Passenger silhouette
     ctx.fillStyle = timeMode === 2 ? '#475569' : '#cbd5e1';
     ctx.beginPath(); ctx.arc(wx + 23, trainY + 30, 8, 0, Math.PI * 2); ctx.fill();
   }
@@ -457,7 +475,7 @@ function draw() {
   ctx.translate(basePugX + pugX, basePugY + pugY);
   ctx.rotate(pugAngle - swing * 0.025);
 
-  // Arms holding bar (if not blown away)
+  // Arms holding bar
   if (!blownAway && !returning) {
     ctx.strokeStyle = skin.body;
     ctx.lineWidth = 8;
@@ -502,7 +520,6 @@ function draw() {
   if (skin.mask) {
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(2, -7, 14, 0, Math.PI * 2); ctx.fill();
-    // Mustache & goatee
     ctx.strokeStyle = '#09090b'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(-3, -2); ctx.quadraticCurveTo(3, -5, 10, -1); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(4, 2); ctx.lineTo(4, 6); ctx.stroke();
@@ -526,7 +543,7 @@ function draw() {
 
   ctx.restore();
 
-  // Foreground Catenary Poles (fast parallax)
+  // Foreground Catenary Poles
   poles.forEach(p => {
     const px = ((p.x - scroll * 1.45) % (W + 500) + (W + 500)) % (W + 500) - 250;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
@@ -543,20 +560,22 @@ function draw() {
     });
   }
 
-  // Rain weather
+  // Rain weather (bright visible streaks + dark atmosphere)
   if (weatherMode === 1) {
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.6)';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+    ctx.lineWidth = 2;
     raindrops.forEach(r => {
-      const rx = ((r.x - scroll * 1.5) % W + W) % W;
-      const ry = (r.y + nowSec() * 650) % H;
-      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 8, ry + r.l); ctx.stroke();
+      const rx = ((r.x - scroll * 1.6) % W + W) % W;
+      const ry = (r.y + nowSec() * 750) % H;
+      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 12, ry + r.l); ctx.stroke();
     });
   }
 
   // Fog weather
   if (weatherMode === 2) {
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.42)';
     ctx.fillRect(0, 0, W, H);
   }
 
