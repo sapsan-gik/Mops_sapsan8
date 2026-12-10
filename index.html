@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Мопс на Сапсане v2.5</title>
+<title>Мопс на Сапсане v2.6</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
@@ -32,7 +32,7 @@
 <body>
 
 <div class="hud-top">
-  <div class="badge" id="stationBadge">☀️ День | Станция: 02:00</div>
+  <div class="badge" id="stationBadge">☀️ День | Остановка: 02:00</div>
   <div class="badge" id="distBadge">0.0 км | Рекорд: 0.0 км</div>
 </div>
 
@@ -117,7 +117,6 @@ let pugX = 0, pugY = 0, pugVx = 0, pugVy = 0, pugAngle = 0;
 let returning = false;
 let scroll = 0;
 
-// City skyline buildings (panelki + skyscrapers + TV tower)
 const cityBuildings = Array.from({length: 22}, (_, i) => ({
   x: i * 95,
   w: 55 + (i % 4) * 22,
@@ -126,7 +125,6 @@ const cityBuildings = Array.from({length: 22}, (_, i) => ({
   seed: i * 19
 }));
 
-// Bridges (river + steel arch bridge & overpasses)
 let bridgeX = 850;
 let overpassX = 1600;
 
@@ -178,6 +176,10 @@ skinBtn.addEventListener('click', () => {
 autoBtn.addEventListener('click', () => {
   autoSpeed = !autoSpeed;
   autoBtn.classList.toggle('active', autoSpeed);
+  if (autoSpeed) {
+    stationTimer = 120;
+    atStation = false;
+  }
 });
 
 const TIME_NAMES = ['☀️ День', '🌅 Закат', '🌙 Ночь'];
@@ -268,36 +270,42 @@ function loop(now) {
 }
 
 function update(dt) {
-  if (autoSpeed && !gameOver) {
+  if (!gameOver) {
     if (atStation) {
       speed = Math.max(0, speed - 90 * dt);
       if (speed === 0) {
         stationPause -= dt;
-        if (stationPause <= 0) { atStation = false; stationTimer = 120; }
+        if (stationPause <= 0) {
+          atStation = false;
+          stationTimer = 120;
+          if (!autoSpeed) {
+            speed = parseInt(speedSlider.value) || 140;
+          }
+        }
       }
     } else {
       stationTimer -= dt;
-      if (stationTimer <= 0) { atStation = true; stationPause = 4; }
-      else {
+      if (stationTimer <= 0) {
+        atStation = true;
+        stationPause = 4;
+      } else if (autoSpeed) {
         const target = 165 + Math.sin(nowSec() * 0.5) * 75;
         speed += (target - speed) * 0.8 * dt;
+        speedSlider.value = Math.round(speed);
+        speedVal.textContent = Math.round(speed) + ' км/ч';
       }
     }
-    speedSlider.value = Math.round(speed);
-    speedVal.textContent = Math.round(speed) + ' км/ч';
   }
 
   const pxSpeed = speed * 4.2;
   scroll += pxSpeed * dt;
 
-  // Move river bridge & road overpass
   bridgeX -= pxSpeed * 0.95 * dt;
   if (bridgeX < -650) bridgeX = W + 700 + Math.random() * 500;
 
   overpassX -= pxSpeed * 1.15 * dt;
   if (overpassX < -450) overpassX = W + 900 + Math.random() * 600;
 
-  // Move background trains
   bgTrains.forEach(bt => {
     if (bt.timer > 0) {
       bt.timer -= dt;
@@ -364,7 +372,11 @@ function update(dt) {
     }
   }
 
-  stationBadge.textContent = `${TIME_NAMES[timeMode]} | ${atStation ? 'Станция!' : 'Остановка: ' + formatTime(stationTimer)}`;
+  if (autoSpeed) {
+    stationBadge.textContent = `${TIME_NAMES[timeMode]} | ${atStation ? 'Станция!' : 'Остановка: ' + formatTime(Math.max(0, stationTimer))}`;
+  } else {
+    stationBadge.textContent = `${TIME_NAMES[timeMode]} | Ручной ход`;
+  }
   distBadge.textContent = `${distance.toFixed(1)} км | Рекорд: ${record.toFixed(1)} км`;
 }
 
@@ -410,21 +422,16 @@ function draw() {
     ctx.fill();
   });
 
-  // CITY SKYLINE (Skyscrapers, Panel Buildings, TV Tower, Glowing Windows!)
+  // City Skyline
   const totalCityW = cityBuildings.length * 95;
   cityBuildings.forEach(b => {
     const bx = ((b.x - scroll * 0.18) % totalCityW + totalCityW) % totalCityW - 150;
     const by = groundY - 10 - b.h;
-
-    // Building silhouette
     ctx.fillStyle = timeMode === 0 ? '#64748b' : (timeMode === 1 ? '#3b0764' : '#0f172a');
     ctx.fillRect(bx, by, b.w, b.h);
-
-    // Side shadow for 3D look
     ctx.fillStyle = timeMode === 0 ? '#475569' : (timeMode === 1 ? '#2e1065' : '#020617');
     ctx.fillRect(bx + b.w - 12, by, 12, b.h);
 
-    // Spire or crane on tall skyscrapers
     if (b.type === 0) {
       ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(bx + b.w / 2, by); ctx.lineTo(bx + b.w / 2, by - 28); ctx.stroke();
@@ -432,7 +439,6 @@ function draw() {
       ctx.beginPath(); ctx.arc(bx + b.w / 2, by - 28, 2.5, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Lit Windows
     const cols = Math.floor((b.w - 16) / 10);
     const rows = Math.floor((b.h - 14) / 12);
     for (let r = 0; r < rows; r++) {
@@ -448,7 +454,7 @@ function draw() {
     }
   });
 
-  // Scattered City Parks / Trees
+  // Far Trees
   farTrees.forEach(t => {
     const tx = ((t.x - scroll * 0.32) % (W + 300) + (W + 300)) % (W + 300) - 150;
     ctx.fillStyle = timeMode === 0 ? '#15803d' : (timeMode === 1 ? '#1e1b4b' : '#064e3b');
@@ -503,13 +509,11 @@ function draw() {
   ctx.fillStyle = '#334155';
   ctx.fillRect(0, groundY + 14, W, H - groundY - 14);
 
-  // RIVER & STEEL ARCH RAILWAY BRIDGE!
+  // River & Steel Arch Bridge
   const bridgeW = 460;
   if (bridgeX < W + 100 && bridgeX + bridgeW > -100) {
-    // Blue River water under the bridge
     ctx.fillStyle = timeMode === 2 ? '#0c4a6e' : '#0284c7';
     ctx.fillRect(bridgeX + 20, groundY, bridgeW - 40, H - groundY);
-    // Water ripples
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
     for (let r = 0; r < 5; r++) {
       ctx.beginPath();
@@ -517,18 +521,15 @@ function draw() {
       ctx.lineTo(bridgeX + 95 + r * 75, groundY + 28 + (r%2)*14);
       ctx.stroke();
     }
-    // Concrete Bridge Piers
     ctx.fillStyle = '#64748b';
     ctx.fillRect(bridgeX, groundY, 26, H - groundY);
     ctx.fillRect(bridgeX + bridgeW - 26, groundY, 26, H - groundY);
-    // Steel Truss Arch over the train!
     ctx.strokeStyle = timeMode === 2 ? '#475569' : '#94a3b8';
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(bridgeX, groundY + 12);
     ctx.quadraticCurveTo(bridgeX + bridgeW / 2, groundY - 210, bridgeX + bridgeW, groundY + 12);
     ctx.stroke();
-    // Vertical steel hangers
     ctx.lineWidth = 2;
     for (let s = 1; s < 8; s++) {
       const sx = bridgeX + (bridgeW / 8) * s;
@@ -651,7 +652,7 @@ function draw() {
     triggerFail('shock', '⚡ УДАРИЛО ТОКОМ ОТ ПРОВОДОВ!');
   }
 
-  // Draw Pug with 6 Costumes!
+  // Draw Pug
   const skin = SKINS[skinIdx];
   ctx.save();
   ctx.translate(curPugX, curPugY);
@@ -669,12 +670,10 @@ function draw() {
     }
   }
 
-  // Pants & Boots
   const legWave = Math.sin(nowSec() * 20) * (3 + windForce * 6);
   ctx.fillStyle = skin.pants;
   ctx.beginPath(); ctx.roundRect(-24 - windForce * 6, 18 + legWave * 0.5, 18, 8, 4); ctx.fill();
   ctx.beginPath(); ctx.roundRect(-20 - windForce * 5, 22 - legWave * 0.5, 19, 8, 4); ctx.fill();
-  // Adidas 3 stripes on pants!
   if (skin.stripes) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-20 - windForce * 5, 23 - legWave * 0.5, 15, 2);
@@ -683,7 +682,6 @@ function draw() {
   ctx.beginPath(); ctx.roundRect(-28 - windForce * 6, 18 + legWave * 0.5, 7, 8, 3); ctx.fill();
   ctx.beginPath(); ctx.roundRect(-24 - windForce * 5, 22 - legWave * 0.5, 7, 8, 3); ctx.fill();
 
-  // Arms
   if (!gameOver && !returning) {
     ctx.strokeStyle = skin.jacket;
     ctx.lineWidth = 7;
@@ -699,7 +697,6 @@ function draw() {
     ctx.stroke();
   }
 
-  // Jacket Body
   ctx.fillStyle = shockTimer > 0 && Math.floor(nowSec()*30)%2===0 ? '#38bdf8' : skin.jacket;
   ctx.beginPath(); ctx.roundRect(-16, -2, 30, 28, 9); ctx.fill();
 
@@ -708,7 +705,6 @@ function draw() {
     ctx.fillRect(-10, 0, 2, 24);
     ctx.fillRect(-6, 0, 2, 24);
   } else if (skin.tie) {
-    // RZD Driver white shirt & red tie
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.moveTo(4, -2); ctx.lineTo(12, -2); ctx.lineTo(8, 12); ctx.fill();
     ctx.fillStyle = skin.tie;
@@ -722,7 +718,6 @@ function draw() {
     ctx.stroke();
   }
 
-  // Snood
   if (skin.snood) {
     ctx.fillStyle = skin.snood;
     ctx.beginPath(); ctx.roundRect(-14, -7, 28, 12, 5); ctx.fill();
@@ -730,13 +725,11 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(-12, -2); ctx.lineTo(12, -2); ctx.stroke();
   }
 
-  // Hood
   if (skin.hat === 'hood') {
     ctx.fillStyle = skin.jacket;
     ctx.beginPath(); ctx.arc(-2, -12, 18, Math.PI * 0.55, Math.PI * 1.65); ctx.fill();
   }
 
-  // Head
   ctx.fillStyle = skin.fur;
   ctx.beginPath(); ctx.arc(0, -13, 14.5, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#92400e'; ctx.lineWidth = 1.5;
@@ -745,7 +738,6 @@ function draw() {
   ctx.moveTo(-2, -18); ctx.quadraticCurveTo(3, -20, 7, -18);
   ctx.stroke();
 
-  // Ear
   ctx.fillStyle = '#1c1917';
   ctx.beginPath();
   ctx.moveTo(-8, -21);
@@ -753,7 +745,6 @@ function draw() {
   ctx.lineTo(-14, -10);
   ctx.fill();
 
-  // Hats (Ushanka / RZD Cap / Beanie)
   if (skin.hat === 'ushanka') {
     ctx.fillStyle = '#57534e';
     ctx.beginPath(); ctx.roundRect(-15, -29, 30, 13, 5); ctx.fill();
@@ -765,7 +756,7 @@ function draw() {
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(-14, -21, 28, 3);
     ctx.fillStyle = '#0f172a';
-    ctx.beginPath(); ctx.roundRect(4, -20, 16, 4, 2); ctx.fill(); // visor
+    ctx.beginPath(); ctx.roundRect(4, -20, 16, 4, 2); ctx.fill();
   } else if (skin.hat === 'beanie') {
     ctx.fillStyle = '#09090b';
     ctx.beginPath(); ctx.arc(0, -17, 15, Math.PI, 0); ctx.fill();
@@ -773,7 +764,6 @@ function draw() {
     ctx.fillRect(-14, -20, 28, 3);
   }
 
-  // Muzzle or Mask
   if (skin.mask) {
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(2, -12, 13, 0, Math.PI * 2); ctx.fill();
@@ -786,7 +776,6 @@ function draw() {
     ctx.beginPath(); ctx.arc(9, -12, 2, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Eyes or Sunglasses/Visor
   if (skin.glasses) {
     ctx.fillStyle = skin.id === 'adidas' ? '#09090b' : '#06b6d4';
     ctx.beginPath(); ctx.roundRect(-3, -18, 18, 6, 3); ctx.fill();
@@ -807,7 +796,7 @@ function draw() {
     ctx.fillRect(px - 12, wireY - 4, 24, 4);
   });
 
-  // Highway Overpass Bridge (foreground concrete bridge!)
+  // Highway Overpass Bridge
   if (overpassX < W + 100 && overpassX + 180 > -100) {
     ctx.fillStyle = 'rgba(51, 65, 85, 0.92)';
     ctx.fillRect(overpassX, 0, 32, H);
